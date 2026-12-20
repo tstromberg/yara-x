@@ -1,0 +1,63 @@
+diff --git a/lib/src/scanner/tests.rs b/lib/src/scanner/tests.rs
+index 68bfe71f..0d66f7f3 100644
+--- a/lib/src/scanner/tests.rs
++++ b/lib/src/scanner/tests.rs
+@@ -1586,6 +1586,32 @@ fn map_keys_are_not_copied_on_each_iteration() {
+     assert!(scanner.ctx_mut().runtime_objects.len() < 20);
+ }
+ 
++#[cfg(feature = "test_proto2-module")]
++#[test]
++fn undefined_struct_lookups_do_not_retain_placeholders() {
++    let rules = crate::compile(
++        r#"
++        import "test_proto2"
++        rule test {
++            condition:
++                for all i in (2..1000) : (
++                    not defined test_proto2.array_struct[i].nested_int64_one
++                ) and
++                not defined test_proto2.map_string_struct["bar"].nested_int64_one
++                and test_proto2.array_struct[0].nested_int64_one == 1
++        }
++        "#,
++    )
++    .unwrap();
++
++    let mut scanner = Scanner::new(&rules);
++    for _ in 0..2 {
++        let results = scanner.scan(b"").unwrap();
++        assert_eq!(results.matching_rules().len(), 1);
++        assert!(scanner.ctx_mut().runtime_objects.len() < 20);
++    }
++}
++
+ #[test]
+ fn anchored_pattern_large_offsets() {
+     let rules = crate::compile(
+diff --git a/lib/src/wasm/mod.rs b/lib/src/wasm/mod.rs
+index aae5779a..f05d792d 100644
+--- a/lib/src/wasm/mod.rs
++++ b/lib/src/wasm/mod.rs
+@@ -576,7 +576,7 @@ where
+ 
+ impl<T> WasmResult for Option<T>
+ where
+-    T: WasmResult + Default,
++    T: WasmResult,
+ {
+     fn values(self, ctx: &mut ScanContext) -> WasmResultArray<ValRaw> {
+         match self {
+@@ -586,7 +586,11 @@ where
+                 result
+             }
+             None => {
+-                let mut result = T::default().values(ctx);
++                // The caller discards the payload when the undefined flag
++                // is set. Only the result arity matters. Converting a fresh
++                // default Rc<Struct> here would retain one object per failed
++                // lookup in the scan context until the next scan.
++                let mut result = smallvec![ValRaw::i64(0); T::types().len()];
+                 result.push(ValRaw::i32(1));
+                 result
+             }

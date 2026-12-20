@@ -576,7 +576,7 @@ where
 
 impl<T> WasmResult for Option<T>
 where
-    T: WasmResult + Default,
+    T: WasmResult,
 {
     fn values(self, ctx: &mut ScanContext) -> WasmResultArray<ValRaw> {
         match self {
@@ -586,7 +586,11 @@ where
                 result
             }
             None => {
-                let mut result = T::default().values(ctx);
+                // The caller discards the payload when the undefined flag
+                // is set. Only the result arity matters. Converting a fresh
+                // default Rc<Struct> here would retain one object per failed
+                // lookup in the scan context until the next scan.
+                let mut result = smallvec![ValRaw::i64(0); T::types().len()];
                 result.push(ValRaw::i32(1));
                 result
             }

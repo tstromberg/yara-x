@@ -1586,6 +1586,32 @@ fn map_keys_are_not_copied_on_each_iteration() {
     assert!(scanner.ctx_mut().runtime_objects.len() < 20);
 }
 
+#[cfg(feature = "test_proto2-module")]
+#[test]
+fn undefined_struct_lookups_do_not_retain_placeholders() {
+    let rules = crate::compile(
+        r#"
+        import "test_proto2"
+        rule test {
+            condition:
+                for all i in (2..1000) : (
+                    not defined test_proto2.array_struct[i].nested_int64_one
+                ) and
+                not defined test_proto2.map_string_struct["bar"].nested_int64_one
+                and test_proto2.array_struct[0].nested_int64_one == 1
+        }
+        "#,
+    )
+    .unwrap();
+
+    let mut scanner = Scanner::new(&rules);
+    for _ in 0..2 {
+        let results = scanner.scan(b"").unwrap();
+        assert_eq!(results.matching_rules().len(), 1);
+        assert!(scanner.ctx_mut().runtime_objects.len() < 20);
+    }
+}
+
 #[test]
 fn anchored_pattern_large_offsets() {
     let rules = crate::compile(
